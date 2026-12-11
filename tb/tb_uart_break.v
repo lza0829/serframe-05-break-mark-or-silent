@@ -2,7 +2,7 @@
 module tb_uart_break;
     reg clk, rst_n, line;
     wire seen;
-    wire [7:0] cnt;
+    wire [15:0] cnt;
     break_watch #(.HOLD(8)) dut (
         .clk(clk), .rst_n(rst_n), .line_in(line), .break_seen(seen), .hold_count(cnt)
     );

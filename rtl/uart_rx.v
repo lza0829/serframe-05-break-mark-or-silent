@@ -5,6 +5,7 @@ module uart_rx (
     input  wire       rst_n,
     input  wire       tick,
     input  wire       line_in,
+    input  wire       break_halt,
     input  wire       use_parity,
     input  wire       expect_odd,
     output reg        busy,
@@ -53,18 +54,29 @@ module uart_rx (
                 end
                 S_START: if (tick) begin
                     // 中位应仍为低
-                    if (line_in) begin
+                    if (break_halt) begin
+                        frame_err <= 1'b1;
+                        busy      <= 1'b0;
+                        state     <= S_IDLE;
+                    end else if (line_in) begin
                         frame_err <= 1'b1;
                         busy      <= 1'b0;
                         state     <= S_IDLE;
                     end else state <= S_DATA;
                 end
                 S_DATA: if (tick) begin
-                    shift <= {line_in, shift[7:1]};
-                    if (bit_idx == 4'd7) begin
-                        bit_idx <= 4'd0;
-                        state   <= use_parity ? S_PAR : S_STOP;
-                    end else bit_idx <= bit_idx + 1'b1;
+                    if (break_halt) begin
+                        // 长拉低段：拒绝当作数据帧继续成形
+                        frame_err <= 1'b1;
+                        busy      <= 1'b0;
+                        state     <= S_IDLE;
+                    end else begin
+                        shift <= {line_in, shift[7:1]};
+                        if (bit_idx == 4'd7) begin
+                            bit_idx <= 4'd0;
+                            state   <= use_parity ? S_PAR : S_STOP;
+                        end else bit_idx <= bit_idx + 1'b1;
+                    end
                 end
                 S_PAR: if (tick) begin
                     sample_par <= line_in;

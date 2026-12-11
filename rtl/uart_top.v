@@ -9,6 +9,7 @@ module uart_top (
     input  wire       odd_mode,
     input  wire       loopback,
     input  wire       ext_line_in,
+    input  wire       break_count_en,
     output wire       line_out,
     output wire       tx_busy,
     output wire       tx_done,
@@ -25,6 +26,8 @@ module uart_top (
     wire line_rx;
     wire mid_p;
     wire [7:0] lane_a, lane_b;
+    wire [15:0] hold_count;
+    wire        hold_hot;
 
     baud_gen u_baud (
         .clk(clk), .rst_n(rst_n), .enable(1'b1), .tick(tick)
@@ -48,18 +51,18 @@ module uart_top (
 
     uart_rx u_rx (
         .clk(clk), .rst_n(rst_n), .tick(tick), .line_in(line_rx),
+        .break_halt(hold_hot & break_count_en),
         .use_parity(use_parity), .expect_odd(odd_mode),
         .busy(rx_busy), .data(rx_data), .frame_err(frame_err),
         .parity_err(parity_err), .done(rx_done)
     );
 
-    wire [7:0] hold_count;
-    wire [3:0] accepted_id;
-    wire       batch_reject;
+    wire [3:0]  accepted_id;
+    wire        batch_reject;
 
-    break_watch u_brk (
-        .clk(clk), .rst_n(rst_n), .line_in(line_rx), .break_seen(break_seen),
-        .hold_count(hold_count)
+    break_hook u_brk (
+        .clk(clk), .rst_n(rst_n), .policy_count(break_count_en), .line_in(line_rx),
+        .break_mark(break_seen), .hold_hot(hold_hot), .hold_count(hold_count)
     );
 
     sticky_err u_sticky (

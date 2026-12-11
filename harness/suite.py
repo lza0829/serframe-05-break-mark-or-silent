@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from harness import dual_slot, frame_table, synth_parse, wave_parse
+from harness import break_policy, break_samples, dual_slot, frame_table, synth_parse, wave_parse
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "data" / "runs"
@@ -44,15 +44,26 @@ def catalog_view() -> dict:
 
 def run_tx_wave() -> dict:
     ok, log = _run("run_sim.sh")
-    lines = [ln for ln in log.splitlines() if ln.strip()][-12:]
+    # 发沿页对长拉低的描述必须与断流标记页同一口径，避免各说各话。
+    policy = break_policy.active()
+    word = _break_wording(policy)
+    lines = [f"认定口径：{word['label']}"]
+    lines += [ln for ln in log.splitlines() if ln.strip()][-10:]
+    lines.append(f"波形描述：{word['waveform']}")
     return {
         "title": "发沿线拍",
-        "summary": "发送沿与回路字节已对齐" if ok else "发沿线拍未过",
+        "summary": ("发送沿与回路字节已对齐；" + word["waveform"]) if ok else "发沿线拍未过",
         "lines": lines or ["（无输出）"],
         "table": {
             "headers": ["项", "结果"],
-            "rows": [["回路激励", "通过" if ok else "失败"], ["标记", wave_parse.sim_banner()]],
+            "rows": [
+                ["回路激励", "通过" if ok else "失败"],
+                ["标记", wave_parse.sim_banner()],
+                ["长拉低口径", word["label"]],
+                ["波形描述", word["waveform"]],
+            ],
         },
+        "waveform": word["waveform"],
         "ok": ok,
     }
 
@@ -111,13 +122,41 @@ def baud_view() -> dict:
     }
 
 
+def _break_wording(policy: str) -> dict:
+    return {
+        "policy": policy,
+        "label": break_policy.LABEL[policy],
+        "waveform": break_samples.canonical_waveform(policy),
+    }
+
+
 def break_view() -> dict:
-    ok, log = _run("run_break.sh")
+    policy = break_policy.active()
+    ok_run, log = _run("run_break.sh")
+    ev = break_samples.evaluate(policy)
+    ok = ok_run and ev["ok"]
+    word = _break_wording(policy)
+    lines = [
+        f"认定口径：{word['label']}",
+        word["waveform"],
+    ]
+    if ev["problems"]:
+        lines += [f"核验未过：{p}" for p in ev["problems"][:4]]
+    lines += [ln for ln in log.splitlines() if ln.strip()][-4:]
     return {
         "title": "断流标记",
-        "summary": "长拉低可记一记断流" if ok else "断流标记未过",
-        "lines": [ln for ln in log.splitlines() if ln.strip()][-8:] or ["（无输出）"],
+        "summary": (f"按「{word['label']}」认定，长拉低样本与对照样本口径统一"
+                    if ok else "断流标记未过"),
+        "lines": lines,
+        "table": {
+            "headers": ["样本", "计入标记口径", "不计入口径", "当前口径", "结果"],
+            "rows": ev["rows"],
+        },
         "ok": ok,
+        "report": (
+            f"当前口径：{word['label']}。"
+            f"把口径拨到对面后，更长拉低与临界长度两份样本的标记必须成对互换。"
+        ),
     }
 
 
@@ -179,24 +218,37 @@ def run_synth() -> dict:
 
 def run_suite() -> dict:
     a = run_tx_wave()
+    brk = break_view()
     b = run_synth()
     c = neighbor_view()
-    ok = bool(a.get("ok") and b.get("ok") and c.get("ok"))
+    ok = bool(a.get("ok") and brk.get("ok") and b.get("ok") and c.get("ok"))
+    policy = break_policy.active()
+    word = _break_wording(policy)
+    brk_wave = word["waveform"]
+    # 发沿页与断流页必须同一口径：直接比较两页对长拉低的波形描述。
+    agree = a.get("waveform") == brk_wave
+    ok = ok and agree
+    # 通关并卷不自起说法，沿用同一口径的波形描述。
     return {
         "title": "通关并卷",
-        "summary": "仿真、综合晾单、邻线禁串同时站住" if ok else "通关并卷未齐",
+        "summary": ("仿真、断流波形门、综合晾单、邻线禁串同时站住，且口径一致"
+                    if ok else "通关并卷未齐"),
         "lines": [
             f"发沿线拍：{'过' if a.get('ok') else '未过'}",
+            f"断流波形门：{'过' if brk.get('ok') else '未过'}（{word['label']}）",
             f"综合晾单：{'过' if b.get('ok') else '未过'}",
             f"邻线禁串：{'过' if c.get('ok') else '未过'}",
-            "缺任一页则整笔未完成。",
+            f"统一波形口径：{word['waveform']}",
+            "缺任一页则整笔未完成；标记页与发沿页一旦矛盾即算失败。",
         ],
         "table": {
             "headers": ["合取项", "结果"],
             "rows": [
                 ["发沿线拍", "过" if a.get("ok") else "未过"],
+                ["断流波形门", "过" if brk.get("ok") else "未过"],
                 ["综合晾单", "过" if b.get("ok") else "未过"],
                 ["邻线禁串", "过" if c.get("ok") else "未过"],
+                ["波形口径", word["label"]],
             ],
         },
         "ok": ok,

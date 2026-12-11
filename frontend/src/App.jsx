@@ -117,6 +117,75 @@ function Page({ title, path, method = "GET", runLabel }) {
   );
 }
 
+function BreakPage({ title }) {
+  const { data, err, busy, load } = useUi("/api/break", "POST");
+  const [pol, setPol] = useState(null);
+  const [polErr, setPolErr] = useState("");
+  const [polBusy, setPolBusy] = useState(false);
+
+  const loadPolicy = useCallback(async () => {
+    try {
+      const d = await api("/api/break/policy");
+      setPol(d);
+    } catch (e) {
+      setPolErr(String(e.message || e));
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPolicy();
+  }, [loadPolicy]);
+
+  const flip = useCallback(async () => {
+    setPolBusy(true);
+    setPolErr("");
+    try {
+      const d = await api("/api/break/policy", { method: "POST", body: "{}" });
+      setPol(d);
+      await load();
+      await loadPolicy();
+    } catch (e) {
+      setPolErr(String(e.message || e));
+    } finally {
+      setPolBusy(false);
+    }
+  }, [load, loadPolicy]);
+
+  return (
+    <>
+      {pol && (
+        <section className="panel" style={{ marginBottom: "1rem" }}>
+          <span className="chip ok">认定口径</span>
+          <h2>{pol.title || "断流认定口径"}</h2>
+          <p className="summary">{pol.summary}</p>
+          {!!pol.lines?.length && (
+            <ol className="facts">
+              {pol.lines.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          )}
+          {polErr && <p className="err">{polErr}</p>}
+          <button type="button" disabled={polBusy} onClick={flip}>
+            {polBusy ? "拨动中…" : "拨到对面口径"}
+          </button>
+        </section>
+      )}
+      <Panel
+        title={title}
+        data={data}
+        err={err}
+        busy={busy}
+        extra={
+          <button type="button" disabled={busy} onClick={load}>
+            {busy ? "执行中…" : "跑断流"}
+          </button>
+        }
+      />
+    </>
+  );
+}
+
 function Shell({ children }) {
   return (
     <div className="shell">
@@ -155,10 +224,7 @@ export default function App() {
           path="/baud"
           element={<Page title="节拍疏密" path="/api/baud" method="POST" runLabel="跑节拍" />}
         />
-        <Route
-          path="/break"
-          element={<Page title="断流标记" path="/api/break" method="POST" runLabel="跑断流" />}
-        />
+        <Route path="/break" element={<BreakPage title="断流标记" />} />
         <Route path="/loop" element={<Page title="回路对读" path="/api/loop" />} />
         <Route
           path="/neighbor"

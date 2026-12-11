@@ -4,4 +4,5 @@
 `define SF_BAUD_DIV   4
 `define SF_DATA_BITS  8
 `define SF_STOP_BITS  1
+`define SF_BREAK_HOLD 44
 `endif
